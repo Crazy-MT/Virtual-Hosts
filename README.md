@@ -4,6 +4,12 @@
 
 HostShift 是 Android 上的 Hosts 分组切换工具。把开发、测试环境的域名映射分别存成分组，就能在手机上切换同一个域名指向的服务器。它通过 Android 本地 VPN 处理 DNS，无需 Root。
 
+## 运行截图
+
+| 分组首页 | 合并规则 |
+| --- | --- |
+| <img src="docs/screenshots/home.png" width="264" alt="HostShift 首页，VPN 运行中，开发和静态资源分组已启用"> | <img src="docs/screenshots/merged-rules.png" width="264" alt="合并规则页显示域名、目标 IP 和来源分组"> |
+
 ## 第一次切换环境
 
 1. 在首页点 **＋ 添加 → 新建分组**，输入名称和 Hosts 内容，点 **保存分组**。已有 Hosts 文件时，也可以选 **导入文件（可多选）**，每个 UTF-8 文本文件会成为一个分组。
