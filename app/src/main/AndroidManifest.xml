@@ -22,7 +22,6 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
 
-    <uses-permission android:name="com.android.vending.BILLING"/>
     <uses-permission android:name="android.permission.BIND_VPN_SERVICE" tools:ignore="ProtectedPermissions"/>
 
     <supports-screens
@@ -109,14 +108,12 @@
                     android:resource="@xml/quick_start_widget_info"/>
         </receiver>
 
-        <activity android:name=".HostsGroupsActivity" android:exported="false" android:label="Hosts 分组"/>
-
-        <activity android:name=".DonationActivity"
+        <activity android:name=".DonationActivity" android:label="@string/fab_label_donation"
                   android:exported="false">
         </activity>
 
         <activity android:name=".SettingsActivity"
-                  android:label="Settings"
+                  android:label="@string/action_settings"
                   android:parentActivityName=".VhostsActivity"
                   android:exported="false">
             <meta-data

@@ -45,6 +45,19 @@ public class HostsGroupsTest {
         assertEquals(1, s.ipv6.size());
     }
 
+    @Test public void previewUsesEnabledMappingsAndKeepsTheirSources() {
+        java.util.List<HostsGroups.Rule> rows = HostsGroups.preview(Arrays.asList(
+                group("first", "127.0.0.1 HOST.test. alias.test\n::1 host.test", true),
+                group("second", "127.0.0.1 host.test", true),
+                group("off", "192.0.2.1 host.test", false)));
+        assertEquals(3, rows.size());
+        assertEquals("host.test", rows.get(0).domain);
+        assertEquals("127.0.0.1", rows.get(0).ip);
+        assertArrayEquals(new String[]{"first", "second"}, rows.get(0).sources().toArray());
+        assertEquals("alias.test", rows.get(1).domain);
+        assertEquals(1, rows.get(2).sources().size());
+    }
+
     @Test public void wildcardDoesNotReplaceExactEntry() {
         HostsGroups.Snapshot s = HostsGroups.merge(Collections.singletonList(group("a",
                 "127.0.0.1 .example.com\n127.0.0.2 www.example.com", true)));

@@ -96,8 +96,8 @@ public class VhostsService extends VpnService {
                 NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 manager.createNotificationChannel(channel);
                 Notification notification = new Notification.Builder(this, "vhosts_channel_id")
-                        .setSmallIcon(R.mipmap.ic_launcher)
-                        .setContentTitle("Virtual Hosts Running")
+                        .setSmallIcon(R.drawable.tile)
+                        .setContentTitle(getString(R.string.runing_notice))
                         .build();
                 startForeground(1, notification);
             }

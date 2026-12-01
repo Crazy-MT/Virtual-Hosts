@@ -4,6 +4,9 @@ import java.net.InetAddress;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -53,7 +56,29 @@ public final class HostsGroups {
         public int size() { return ipv4.size() + ipv6.size(); }
     }
 
+    public static final class Rule {
+        public final String domain, ip;
+        private final Set<String> sources = new LinkedHashSet<>();
+
+        private Rule(String domain, String ip) {
+            this.domain = domain;
+            this.ip = ip;
+        }
+
+        public Set<String> sources() { return Collections.unmodifiableSet(sources); }
+    }
+
+    public static List<Rule> preview(List<Group> groups) {
+        Map<String, Rule> rows = new LinkedHashMap<>();
+        merge(groups, rows);
+        return new ArrayList<>(rows.values());
+    }
+
     public static Snapshot merge(List<Group> groups) {
+        return merge(groups, null);
+    }
+
+    private static Snapshot merge(List<Group> groups, Map<String, Rule> preview) {
         Map<String, String> v4 = new LinkedHashMap<>(), v6 = new LinkedHashMap<>();
         Map<String, String> owners = new LinkedHashMap<>();
         for (Group group : groups) {
@@ -83,6 +108,14 @@ public final class HostsGroups {
                     if (old != null && !old.equals(ip))
                         throw new IllegalArgumentException("域名冲突 " + domain + "：" + owners.get(ownerKey)
                                 + " → " + old + "；" + group.name + " → " + ip);
+                    if (preview != null) {
+                        Rule row = preview.get(ownerKey);
+                        if (row == null) {
+                            row = new Rule(domain, ip);
+                            preview.put(ownerKey, row);
+                        }
+                        row.sources.add(group.name);
+                    }
                     target.put(key, ip);
                     owners.put(ownerKey, group.name);
                 }

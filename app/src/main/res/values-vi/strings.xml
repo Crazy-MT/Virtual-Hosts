@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Virtual Hosts</string>
+    <string name="app_name">HostShift</string>
     <string name="action_settings">Cài đặt</string>
     <string name="update_button">Cập nhật</string>
     <string name="update_hosts">Chọn ip cập nhật tập tin hosts</string>
@@ -20,44 +20,26 @@
     <string name="dialog_confirm">Xác nhận</string>
     <string name="dialog_cancel">Hủy bỏ</string>
     <string name="dns_server">8.8.8.8</string>
-    <string name="file_select_error">Lỗi ! Trình duyệt tệp hệ thống không tìm thấy, sẽ sử dụng chế độ Url</string>
     <string name="permission_error">Lỗi! Không cho phép</string>
     <string name="fab_label_boot">Mở khi khởi động máy</string>
     <string name="fab_label_donation">Đóng góp</string>
     <string name="welcome">"Sự hỗ trợ của bạn là động lực lớn nhất đối với chúng tôi.\nBạn có thể hỗ trợ chúng tôi thông
         qua các cách sau."
     </string>
-    <string name="rate">Đánh giá trên Google Play</string>
     <string name="alipay">Đóng góp với Alipay</string>
     <string name="wechat">Đóng góp với WeChat</string>
-    <string name="paypal">Đóng góp bằng Paypal</string>
-    <string name="googleplay">Đóng góp với Google Play</string>
-    <string name="googleplay10">Đóng góp $10 với Google Play</string>
-    <string name="googleplay2">Đóng góp $2 với Google Play</string>
-    <string name="googleplay4">Đóng góp $4 với Google Play</string>
-    <string name="googleplay6">Đóng góp $6 với Google Play</string>
-    <string name="googleplay8">Đóng góp $8 với Google Play</string>
-    <string name="bitcoin">Đóng góp bằng Bitcoin</string>
-    <string name="tip_bitcoin">Địa chỉ bitcoin có bản sao vào bộ nhớ tạm</string>
     <string name="radio_local">Từ địa phương.</string>
-    <string name="radio_net">Từ Internet</string>
-    <string name="url_error">Nhập URL không đúng.</string>
-    <string name="down_success">Tải xuống thành công, nhận %d bản ghi máy chủ lưu trữ</string>
-    <string name="down_error">Tải xuống không thành công</string>
-    <string name="runing_notice">Virtual Hosts Đang chạy</string>
+    <string name="runing_notice">HostShift Đang chạy</string>
 
-    <string name = "pref_ps_set_hosts_url">đặt url máy chủ mạng</string>
     <string name = "pref_ps_set_cus_dns">đặt dns tùy chỉnh</string>
 
-    <string name = "title_pref_remote_hosts">url máy chủ từ xa</string>
-    <string name = "pref_remote_hosts">url máy chủ từ xa</string>
-    <string name = "pref_is_net">sử dụng máy chủ mạng</string>
     <string name = "pref_dns">dns tùy chỉnh</string>
     <string name = "pref_dns_title">sử dụng dns tùy chỉnh</string>
     <string name="fab_label_setting">Cài đặt</string>
     <string name="dns4_error">Nhập DNS không đúng.</string>
-    <string name="download_alert">Đang tải xuống tập tin ...</string>
 
-    <string name = "no_net_record">cảnh báo! tệp lưu trữ mạng không có bản ghi dns, vui lòng kiểm tra</string>
     <string name = "no_local_record">cảnh báo! tệp máy chủ cục bộ không có bản ghi dns, vui lòng kiểm tra</string>
+    <string name="donation_scan_hint">Quét mã, hoặc chụp màn hình rồi chọn ảnh trong trình quét của ứng dụng thanh toán.</string>
+    <string name="open_alipay">Mở Alipay</string>
+    <string name="alipay_unavailable">Thiết bị này không thể mở Alipay. Bạn có thể quét mã bằng thiết bị khác.</string>
 </resources>

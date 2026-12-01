@@ -3,20 +3,6 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     >
     <PreferenceCategory
-            android:title="@string/pref_ps_set_hosts_url">
-
-        <EditTextPreference
-                android:key="HOSTS_URL"
-                android:defaultValue="https://raw.githubusercontent.com/x-falcon/tools/master/hosts"
-                android:selectAllOnFocus="true"
-                android:summary="@string/pref_remote_hosts"
-                android:title="@string/title_pref_remote_hosts"/>
-    <CheckBoxPreference
-            android:defaultValue="false"
-            android:title="@string/pref_is_net" android:key="IS_NET"/>
-    </PreferenceCategory>
-
-    <PreferenceCategory
             android:title="@string/pref_ps_set_cus_dns">
     <EditTextPreference
             android:defaultValue="8.8.8.8"
@@ -29,4 +15,9 @@
     </PreferenceCategory>
 
 
+    <PreferenceCategory android:title="@string/app_options">
+        <CheckBoxPreference android:key="RECONNECT_ON_REBOOT" android:defaultValue="false"
+            android:title="@string/fab_label_boot"/>
+        <Preference android:key="SUPPORT_PROJECT" android:title="@string/fab_label_donation"/>
+    </PreferenceCategory>
 </PreferenceScreen>

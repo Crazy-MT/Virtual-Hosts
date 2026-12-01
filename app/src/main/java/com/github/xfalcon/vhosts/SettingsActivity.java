@@ -21,7 +21,7 @@ import android.view.MenuItem;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
-import androidx.core.app.NavUtils;
+
 
 public class SettingsActivity extends AppCompatActivity{
 
@@ -43,7 +43,8 @@ public class SettingsActivity extends AppCompatActivity{
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == android.R.id.home) {
-            NavUtils.navigateUpFromSameTask(this);
+            finish();
+            return true;
         }
         return super.onOptionsItemSelected(item);
     }

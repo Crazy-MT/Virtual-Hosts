@@ -4,352 +4,427 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Typeface;
-import android.text.Editable;
-import android.text.TextWatcher;
-import android.text.InputType;
-import android.view.Gravity;
-import java.util.HashMap;
-import java.util.Map;
-import androidx.core.content.ContextCompat;
 import android.net.Uri;
 import android.os.Bundle;
-import android.util.AtomicFile;
-import org.json.JSONObject;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.nio.charset.StandardCharsets;
 import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.AtomicFile;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.Switch;
-import android.widget.TextView;
-import android.widget.Toast;
+import android.view.ViewGroup;
+import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.content.ContextCompat;
 import androidx.preference.PreferenceManager;
 import com.github.xfalcon.vhosts.groups.HostsGroupStore;
 import com.github.xfalcon.vhosts.groups.HostsGroups;
+import com.github.xfalcon.vhosts.groups.HostsGroups.Group;
+import com.github.xfalcon.vhosts.util.SystemBarInsets;
 import com.github.xfalcon.vhosts.vservice.DnsChange;
 import com.github.xfalcon.vhosts.vservice.VhostsService;
+import org.json.JSONObject;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
-import java.util.HashSet;
-import java.util.Set;
 
-/** Owns imported copies; deleting/moving a source document does not break saved groups. */
-public class HostsGroupsActivity extends AppCompatActivity {
+/** Group management shared with the launcher's VPN controls. */
+public abstract class HostsGroupsActivity extends AppCompatActivity {
     private static final int IMPORT = 71;
     private HostsGroupStore store;
-    private List<HostsGroups.Group> groups = new ArrayList<>();
-    private LinearLayout rows;
-    private TextView status;
-    private Button importButton;
-    private Button newButton;
-    private final Map<String, String> drafts = new HashMap<>();
-    private EditText creatingName, creatingContent;
-    private String restoredName = "", restoredContent = "";
-    private boolean creating;
-    private boolean importing;
-    private final Set<String> expandedGroups = new HashSet<>();
+    private List<Group> groups = new ArrayList<>();
+    private final List<Group> visible = new ArrayList<>();
+    private final GroupAdapter adapter = new GroupAdapter();
+    private HostsGroups.Snapshot snapshot;
+    private EditText search;
+    private RadioButton all, active;
+    private Button add, preview;
+    protected Button source, vpnButton;
+    private TextView vpnStatus;
+    private TextView notice, previewStatus;
+    private boolean grouped, locked, importing;
+    private int sourceNotice;
+    private AlertDialog editor;
+    private EditText name, content;
+    private String editingId;
+    private String draftFile;
 
-    @Override public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setTitle("Hosts 分组");
-        if (savedInstanceState != null) {
-            ArrayList<String> expanded = savedInstanceState.getStringArrayList("expanded_groups");
-            if (expanded != null) expandedGroups.addAll(expanded);
-            if (savedInstanceState.getBoolean("editor_state_saved")) restoreEditorState();
-        }
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
         store = new HostsGroupStore(this);
+        ListView list = new ListView(this);
+        list.setItemsCanFocus(true);
+        int pad = dp(16);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        page.setPadding(pad, pad, pad, pad);
-        status = new TextView(this);
-        page.addView(status);
-        importButton = new Button(this);
-        importButton.setText("导入 hosts 文件（可多选）");
-        page.addView(importButton);
-        newButton = new Button(this);
-        newButton.setText("手动新建 hosts 分组");
-        newButton.setOnClickListener(v -> createGroup());
-        page.addView(newButton);
-        ScrollView scroll = new ScrollView(this);
-        rows = new LinearLayout(this);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(rows);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.setPadding(pad, 0, pad, dp(8));
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        list.setClipToPadding(false);
+        View header = getLayoutInflater().inflate(R.layout.activity_vhosts, list, false);
+        list.addHeaderView(header, null, false);
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        notice = new TextView(this);
+        notice.setPadding(0, dp(8), 0, dp(8));
+        footer.addView(notice);
+        preview = footerButton(page, R.string.preview);
+        preview.setBackgroundResource(R.drawable.field_panel);
+        preview.setTextColor(ContextCompat.getColor(this, R.color.primary));
+        preview.setOnClickListener(v -> previewRules());
+        source = footerButton(footer, R.string.source);
+        list.addFooterView(footer, null, false);
+        list.setAdapter(adapter);
         setContentView(page);
-        com.github.xfalcon.vhosts.util.SystemBarInsets.apply(this);
+        vpnStatus = header.findViewById(R.id.vpn_status);
+        vpnButton = header.findViewById(R.id.button_start_vpn);
+        SystemBarInsets.apply(this);
+        add = header.findViewById(R.id.add_group);
+        add.setOnClickListener(v -> addGroup());
+        all = header.findViewById(R.id.filter_all);
+        active = header.findViewById(R.id.filter_active);
+        search = header.findViewById(R.id.search_groups);
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { render(); }
+            public void afterTextChanged(Editable s) { }
+        });
+        ((RadioGroup)header.findViewById(R.id.groups_filter)).setOnCheckedChangeListener((g, id) -> render());
+        if (saved != null) {
+            search.setText(saved.getString("search", ""));
+            if (saved.getBoolean("active_only")) active.setChecked(true);
+        }
+        loadGroups();
+        if (saved != null && saved.containsKey("editor_file") && !locked) {
+            draftFile = saved.getString("editor_file");
+            try {
+                JSONObject draft = new JSONObject(new String(draftStorage().readFully(), StandardCharsets.UTF_8));
+                String id = draft.optString("id");
+                if (id.isEmpty() || findGroup(id) != null)
+                    edit(findGroup(id), draft.getString("name"), draft.getString("content"));
+            } catch (Exception e) { showError(e); }
+        }
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private Button footerButton(LinearLayout footer, int label) {
+        Button button = new Button(this, null, androidx.appcompat.R.attr.borderlessButtonStyle);
+        button.setText(label);
+        button.setAllCaps(false);
+        button.setMinHeight(dp(48));
+        footer.addView(button);
+        return button;
+    }
+
+    protected final void loadGroups() {
+        if (importing) return;
+        sourceNotice = 0;
+        locked = false;
+        groups = new ArrayList<>();
+        snapshot = null;
+        grouped = true;
         try {
-            List<HostsGroups.Group> saved = store.load();
-            if (saved != null) groups = saved;
+            List<Group> saved = store.load();
+            grouped = saved != null;
+            if (grouped) groups = saved;
             else {
-                try { migrateLegacy(); }
-                catch (Exception e) {
-                    groups.clear();
-                    new AlertDialog.Builder(this).setTitle("原有 hosts 未迁移")
-                            .setMessage("旧文件无法读取或解析。原文件和设置保留，你仍可导入新分组。\n" + e.getMessage())
-                            .setPositiveButton("确定", null).show();
+                // Preview the legacy source. Only an explicit group change converts it to a copy.
+                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
+                String uri = prefs.getString(SettingsFragment.HOSTS_URI, "");
+                boolean remote = prefs.getBoolean(SettingsFragment.IS_NET, false);
+                if (remote || !uri.isEmpty()) {
+                    try (InputStream in = remote ? openFileInput(SettingsFragment.NET_HOST_FILE)
+                            : getContentResolver().openInputStream(Uri.parse(uri))) {
+                        groups.add(new Group("legacy", getString(R.string.legacy), HostsGroupStore.readText(in), true));
+                        sourceNotice = R.string.legacy_notice;
+                    }
                 }
             }
+            snapshot = HostsGroups.merge(groups);
         } catch (Exception e) {
-            showError(e);
-            importButton.setEnabled(false);
-            newButton.setEnabled(false);
-            status.setText("读取分组失败；原配置未修改，请返回检查。");
-            return;
-        }
-        importButton.setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
-                    .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            try { startActivityForResult(intent, IMPORT); }
-            catch (Exception e) { showError(e); }
-        });
-        render();
-        if (creating) createGroup();
-    }
-
-    @Override protected void onSaveInstanceState(Bundle outState) {
-        outState.putStringArrayList("expanded_groups", new ArrayList<>(expandedGroups));
-        // Hosts can be 2 MB; keep text off Binder's small saved-state transaction.
-        AtomicFile file = editorStateFile();
-        FileOutputStream stream = null;
-        try {
-            JSONObject state = new JSONObject().put("drafts", new JSONObject(drafts)).put("creating", creating);
-            if (creating && creatingName != null) state.put("name", creatingName.getText().toString())
-                    .put("content", creatingContent.getText().toString());
-            stream = file.startWrite();
-            stream.write(state.toString().getBytes(StandardCharsets.UTF_8));
-            file.finishWrite(stream);
-            outState.putBoolean("editor_state_saved", true);
-        } catch (Exception e) {
-            if (stream != null) file.failWrite(stream);
-            Toast.makeText(this, "草稿保存失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-        super.onSaveInstanceState(outState);
-    }
-
-    private AtomicFile editorStateFile() {
-        return new AtomicFile(new File(getFilesDir(), "hosts-editor-state.json"));
-    }
-
-    private void restoreEditorState() {
-        try {
-            JSONObject state = new JSONObject(new String(editorStateFile().readFully(), StandardCharsets.UTF_8));
-            JSONObject saved = state.getJSONObject("drafts");
-            java.util.Iterator<String> keys = saved.keys();
-            while (keys.hasNext()) {
-                String id = keys.next();
-                drafts.put(id, saved.getString(id));
+            if (grouped) {
+                locked = true;
+                sourceNotice = R.string.store_error;
+            } else {
+                groups.clear();
+                sourceNotice = R.string.legacy_error;
             }
-            creating = state.optBoolean("creating");
-            restoredName = state.optString("name");
-            restoredContent = state.optString("content");
-        } catch (Exception e) {
-            Toast.makeText(this, "无法恢复编辑草稿：" + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+        render();
     }
 
-    private void migrateLegacy() throws Exception {
-        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        String uri = prefs.getString(SettingsFragment.HOSTS_URI, "");
-        boolean network = prefs.getBoolean(SettingsFragment.IS_NET, false);
-        if (!network && uri.isEmpty()) return;
-        String content;
-        try (InputStream in = network ? openFileInput(SettingsFragment.NET_HOST_FILE)
-                : getContentResolver().openInputStream(Uri.parse(uri))) {
-            content = HostsGroupStore.readText(in);
-        }
-        groups.add(new HostsGroups.Group(UUID.randomUUID().toString(), "原有 hosts", content, true));
-        HostsGroups.Snapshot snapshot = store.save(groups);
-        DnsChange.installHosts(snapshot);
+    protected final boolean hasSource() { return !locked && (grouped || !groups.isEmpty()); }
+
+    protected final void refreshVpn() {
+        boolean running = VhostsService.isRunning();
+        vpnStatus.setText(running ? R.string.vpn_on : R.string.vpn_off);
+        vpnButton.setText(running ? R.string.vpn_stop : R.string.vpn_start);
+        vpnButton.setEnabled(running || !locked);
+        source.setEnabled(!running && !importing && !locked);
+        if (previewStatus != null) previewStatus.setText(running ? R.string.preview_on : R.string.preview_off);
     }
 
     private void render() {
-        rows.removeAllViews();
+        String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         int enabled = 0;
-        for (int i = 0; i < groups.size(); i++) {
-            final int index = i;
-            HostsGroups.Group group = groups.get(i);
-            if (group.enabled) enabled++;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            Switch toggle = new Switch(this);
-            toggle.setText(group.name);
-            toggle.setTextSize(18);
-            toggle.setMinHeight((int) (56 * getResources().getDisplayMetrics().density));
-            toggle.setChecked(group.enabled);
-            toggle.setEnabled(!importing);
-            row.addView(toggle, new LinearLayout.LayoutParams(0, -2, 1));
-            LinearLayout contentPanel = new LinearLayout(this);
-            contentPanel.setOrientation(LinearLayout.VERTICAL);
-            EditText content = contentEditor();
-            content.setContentDescription("hosts 内容 " + group.name);
-            content.setText(drafts.containsKey(group.id) ? drafts.get(group.id) : group.content);
-            content.setEnabled(!importing);
-            content.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-                @Override public void afterTextChanged(Editable value) { drafts.put(group.id, value.toString()); }
-            });
-            contentPanel.addView(content);
-            LinearLayout actions = new LinearLayout(this);
-            Button save = new Button(this);
-            save.setText("保存内容");
-            save.setContentDescription("保存内容 " + group.name);
-            save.setEnabled(!importing);
-            save.setOnClickListener(v -> {
-                try {
-                    HostsGroups.Group edited = group.withContent(content.getText().toString());
-                    HostsGroups.requireValidContent(edited);
-                    List<HostsGroups.Group> next = new ArrayList<>(groups);
-                    next.set(index, edited);
-                    if (apply(next)) {
-                        drafts.remove(group.id);
-                        Toast.makeText(this, "内容已保存", Toast.LENGTH_SHORT).show();
-                    }
-                } catch (Exception e) { showError(e); }
-            });
-            actions.addView(save, new LinearLayout.LayoutParams(0, -2, 1));
-            Button cancel = new Button(this);
-            cancel.setText("放弃修改");
-            cancel.setContentDescription("放弃修改 " + group.name);
-            cancel.setEnabled(!importing);
-            cancel.setOnClickListener(v -> { drafts.remove(group.id); render(); });
-            actions.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1));
-            contentPanel.addView(actions);
-            contentPanel.setVisibility(expandedGroups.contains(group.id) ? View.VISIBLE : View.GONE);
-            Button expand = new Button(this);
-            expand.setText(expandedGroups.contains(group.id) ? "收起" : "展开");
-            expand.setContentDescription((expandedGroups.contains(group.id) ? "收起分组 " : "展开分组 ") + group.name);
-            expand.setOnClickListener(v -> {
-                boolean open = !expandedGroups.contains(group.id);
-                if (open) expandedGroups.add(group.id);
-                else expandedGroups.remove(group.id);
-                contentPanel.setVisibility(open ? View.VISIBLE : View.GONE);
-                expand.setText(open ? "收起" : "展开");
-                expand.setContentDescription((open ? "收起分组 " : "展开分组 ") + group.name);
-            });
-            row.addView(expand);
-            Button edit = new Button(this);
-            edit.setText("管理");
-            edit.setContentDescription("管理分组 " + group.name);
-            edit.setEnabled(!importing);
-            row.addView(edit);
-            toggle.setOnCheckedChangeListener((button, checked) -> {
-                List<HostsGroups.Group> next = new ArrayList<>(groups);
-                next.set(index, group.withEnabled(checked));
-                apply(next);
-            });
-            edit.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle(group.name)
-                    .setItems(new String[]{"重命名", "删除分组"}, (dialog, which) -> {
-                        if (which == 0) rename(index);
-                        else new AlertDialog.Builder(this).setTitle("删除 " + group.name + "？")
-                                .setMessage("只删除应用内副本，不删除原 hosts 文件。")
-                                .setNegativeButton("取消", null).setPositiveButton("删除", (d, w) -> {
-                                    List<HostsGroups.Group> next = new ArrayList<>(groups);
-                                    next.remove(index);
-                                    apply(next);
-                                }).show();
-                    }).show());
-            rows.addView(row);
-            rows.addView(contentPanel);
+        visible.clear();
+        for (Group g : groups) {
+            if (g.enabled) enabled++;
+            if ((!active.isChecked() || g.enabled) && (query.isEmpty()
+                    || g.name.toLowerCase(Locale.ROOT).contains(query)
+                    || g.content.toLowerCase(Locale.ROOT).contains(query))) visible.add(g);
         }
-        status.setText("已启用 " + enabled + " / " + groups.size()
-                + " 组。可组合开启；同域名 IP 冲突时拒绝更改。\n"
-                + "有效映射变化时自动重启已开启的 VPN；关闭时只保存。内容修改后需点保存。"
-                + (groups.isEmpty() ? "\n尚无分组，请导入 hosts 文件。" : ""));
+        all.setText(getString(R.string.all_groups, groups.size()));
+        active.setText(getString(R.string.active_groups, enabled));
+        adapter.notifyDataSetChanged();
+        add.setEnabled(!locked && !importing);
+        int message = importing ? R.string.importing : sourceNotice;
+        if (message == 0 && visible.isEmpty()) message = groups.isEmpty() ? R.string.empty_groups : R.string.no_matches;
+        notice.setVisibility(message == 0 ? View.GONE : View.VISIBLE);
+        if (message != 0) notice.setText(message);
+        preview.setText(getString(R.string.preview) + "  ·  " + getString(R.string.rule_count, snapshot == null ? 0 : snapshot.size()));
+        preview.setEnabled(!locked);
+        source.setVisibility(grouped || locked ? View.GONE : View.VISIBLE);
+        refreshVpn();
     }
 
-    private EditText contentEditor() {
-        EditText editor = new EditText(this);
-        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        editor.setTypeface(Typeface.MONOSPACE);
-        editor.setTextSize(14);
-        editor.setTextColor(ContextCompat.getColor(this, R.color.primary_text));
-        editor.setHintTextColor(ContextCompat.getColor(this, R.color.secondary_text));
-        editor.setGravity(Gravity.TOP | Gravity.START);
-        editor.setMinLines(2);
-        editor.setMaxLines(10);
-        editor.setHint("192.0.2.33 member.example.com");
-        return editor;
+    private class GroupAdapter extends BaseAdapter {
+        public int getCount() { return visible.size(); }
+        public Group getItem(int i) { return visible.get(i); }
+        public long getItemId(int i) { return i; }
+        public View getView(int index, View view, ViewGroup parent) {
+            if (view == null) view = getLayoutInflater().inflate(R.layout.hosts_group_row, parent, false);
+            Group group = getItem(index);
+            ((TextView)view.findViewById(R.id.group_name)).setText(group.name);
+            ((TextView)view.findViewById(R.id.group_state)).setText(group.enabled ? R.string.enabled : R.string.disabled);
+            View detail = view.findViewById(R.id.group_detail);
+            detail.setEnabled(!importing && !locked);
+            detail.setOnClickListener(v -> edit(group, group.name, group.content));
+            SwitchCompat toggle = view.findViewById(R.id.group_switch);
+            toggle.setOnCheckedChangeListener(null);
+            toggle.setChecked(group.enabled);
+            toggle.setEnabled(!importing && !locked);
+            toggle.setContentDescription(getString(R.string.toggle_group, group.name));
+            toggle.setOnCheckedChangeListener((button, checked) -> {
+                List<Group> next = new ArrayList<>(groups);
+                int position = groups.indexOf(findGroup(group.id));
+                if (position < 0) { render(); return; }
+                next.set(position, group.withEnabled(checked));
+                if (!apply(next)) {
+                    toggle.setOnCheckedChangeListener(null);
+                    toggle.setChecked(group.enabled);
+                }
+            });
+            return view;
+        }
     }
 
-    private void createGroup() {
+    private void previewRules() {
+        List<HostsGroups.Rule> rules = HostsGroups.preview(groups);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20), dp(8), dp(20), dp(8));
+        previewStatus = new TextView(this);
+        panel.addView(previewStatus);
+        refreshVpn();
+        if (rules.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.empty_preview);
+            panel.addView(empty);
+        } else {
+            ListView rows = new ListView(this);
+            rows.setAdapter(new ArrayAdapter<HostsGroups.Rule>(this, android.R.layout.simple_list_item_2,
+                    android.R.id.text1, rules) {
+                @Override public View getView(int i, View view, ViewGroup parent) {
+                    if (view == null) view = getLayoutInflater().inflate(android.R.layout.simple_list_item_2, parent, false);
+                    HostsGroups.Rule rule = getItem(i);
+                    ((TextView)view.findViewById(android.R.id.text1)).setText(rule.domain);
+                    TextView value = view.findViewById(android.R.id.text2);
+                    value.setText(rule.ip + "  ·  " + TextUtils.join("、", rule.sources()));
+                    value.setSingleLine(false);
+                    return view;
+                }
+            });
+            panel.addView(rows);
+        }
+        new AlertDialog.Builder(this).setTitle(getString(R.string.preview_title, rules.size()))
+                .setView(panel).setPositiveButton(android.R.string.ok, null)
+                .setOnDismissListener(d -> previewStatus = null).show();
+    }
+
+    protected final void addGroup() {
+        if (locked || importing) return;
+        new AlertDialog.Builder(this).setTitle(R.string.groups_title)
+                .setItems(new String[]{getString(R.string.import_hosts), getString(R.string.new_group)}, (d, item) -> {
+                    if (item == 1) { edit(null, "", ""); return; }
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    try { startActivityForResult(intent, IMPORT); }
+                    catch (Exception e) { showError(e); }
+                }).show();
+    }
+
+    private Group findGroup(String id) {
+        for (Group g : groups) if (g.id.equals(id)) return g;
+        return null;
+    }
+
+    private void edit(Group original, String initialName, String initialText) {
+        editingId = original == null ? "" : original.id;
         LinearLayout fields = new LinearLayout(this);
         fields.setOrientation(LinearLayout.VERTICAL);
-        int padding = (int) (16 * getResources().getDisplayMetrics().density);
-        fields.setPadding(padding, padding, padding, padding);
-        EditText name = new EditText(this);
+        fields.setPadding(dp(20), dp(12), dp(20), dp(8));
+        name = new EditText(this);
         name.setSingleLine(true);
-        name.setHint("分组名称");
-        name.setTextColor(ContextCompat.getColor(this, R.color.primary_text));
-        name.setHintTextColor(ContextCompat.getColor(this, R.color.secondary_text));
-        name.setText(restoredName);
+        name.setHint(R.string.group_name);
+        name.setContentDescription(getString(R.string.group_name));
+        name.setText(initialName);
         fields.addView(name);
-        EditText content = contentEditor();
-        content.setText(restoredContent);
-        creatingName = name;
-        creatingContent = content;
-        creating = true;
-        content.setContentDescription("新分组 hosts 内容");
+        TextView label = new TextView(this);
+        label.setText(R.string.group_rules);
+        label.setPadding(0, dp(12), 0, dp(6));
+        fields.addView(label);
+        content = new EditText(this);
+        content.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        content.setTypeface(Typeface.MONOSPACE);
+        content.setTextSize(14);
+        content.setGravity(Gravity.TOP | Gravity.START);
+        content.setMinLines(5);
+        content.setMaxLines(12);
+        content.setPadding(dp(12), dp(12), dp(12), dp(12));
+        content.setBackgroundResource(R.drawable.status_panel);
+        content.setTextColor(ContextCompat.getColor(this, R.color.surface));
+        content.setHintTextColor(0xffccdbd0);
+        content.setHint("192.0.2.10 api.example.test");
+        content.setContentDescription(getString(R.string.group_rules));
+        content.setText(initialText);
         fields.addView(content);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("手动新建 hosts 分组")
-                .setView(fields).setNegativeButton("取消", null).setPositiveButton("创建", null).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String title = name.getText().toString().trim();
-            if (title.isEmpty() || title.length() > 80) { name.setError("请输入 1–80 字名称"); return; }
-            try {
-                HostsGroups.Group group = new HostsGroups.Group(UUID.randomUUID().toString(), title,
-                        content.getText().toString(), false);
-                HostsGroups.requireValidContent(group);
-                List<HostsGroups.Group> next = new ArrayList<>(groups);
-                next.add(group);
-                if (apply(next)) dialog.dismiss();
-            } catch (Exception e) { showError(e); }
-        }));
-        dialog.setOnDismissListener(d -> {
-            creating = false;
-            creatingName = null;
-            creatingContent = null;
-            restoredName = "";
-            restoredContent = "";
+        TextView hint = new TextView(this);
+        hint.setText(R.string.edit_hint);
+        fields.addView(hint);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(fields);
+        editor = new AlertDialog(this) {
+            @Override public void cancel() { closeEditor(original); }
+        };
+        editor.setTitle(original == null ? R.string.new_group : R.string.edit_group);
+        editor.setView(scroll);
+        editor.setButton(AlertDialog.BUTTON_POSITIVE, getString(R.string.save_group),
+                (android.content.DialogInterface.OnClickListener) null);
+        editor.setButton(AlertDialog.BUTTON_NEGATIVE, getString(android.R.string.cancel),
+                (android.content.DialogInterface.OnClickListener) null);
+        if (original != null) editor.setButton(AlertDialog.BUTTON_NEUTRAL, getString(R.string.delete_group),
+                (android.content.DialogInterface.OnClickListener) null);
+        editor.setCanceledOnTouchOutside(false);
+        editor.setOnDismissListener(d -> {
+            editor = null;
+            name = null;
+            content = null;
+            if (draftFile != null && !isChangingConfigurations()) draftStorage().delete();
         });
-        dialog.show();
+        TextWatcher dirtyState = new TextWatcher() {
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            public void afterTextChanged(Editable text) { }
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                boolean dirty = !name.getText().toString().equals(original == null ? "" : original.name)
+                        || !content.getText().toString().equals(original == null ? "" : original.content);
+                label.setText(dirty ? R.string.unsaved : R.string.group_rules);
+            }
+        };
+        name.addTextChangedListener(dirtyState);
+        content.addTextChangedListener(dirtyState);
+        dirtyState.onTextChanged("", 0, 0, 0);
+        editor.show();
+        editor.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> closeEditor(original));
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String title = name.getText().toString().trim();
+            if (title.isEmpty() || title.length() > 80) { name.setError(getString(R.string.invalid_name)); return; }
+            Group edited = new Group(original == null ? UUID.randomUUID().toString() : original.id,
+                    title, content.getText().toString(), original != null && original.enabled);
+            try {
+                HostsGroups.requireValidContent(edited);
+                List<Group> next = new ArrayList<>(groups);
+                if (original == null) next.add(edited);
+                else next.set(groups.indexOf(findGroup(original.id)), edited);
+                if (apply(next)) {
+                    editor.dismiss();
+                    if (original == null) revealGroups();
+                    Toast.makeText(this, R.string.group_saved, Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception e) { showError(e); }
+        });
+        if (original != null) editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v ->
+                new AlertDialog.Builder(this).setTitle(R.string.delete_group)
+                        .setMessage(getString(R.string.delete_confirm, original.name))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.delete_group, (d, w) -> {
+                            List<Group> next = new ArrayList<>(groups);
+                            next.remove(findGroup(original.id));
+                            if (apply(next)) editor.dismiss();
+                        }).show());
     }
 
-    private void rename(int index) {
-        EditText name = new EditText(this);
-        name.setSingleLine(true);
-        name.setText(groups.get(index).name);
-        name.setTextColor(ContextCompat.getColor(this, R.color.primary_text));
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("重命名分组").setView(name)
-                .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String value = name.getText().toString().trim();
-            if (value.isEmpty() || value.length() > 80) { name.setError("请输入 1–80 字名称"); return; }
-            List<HostsGroups.Group> next = new ArrayList<>(groups);
-            next.set(index, groups.get(index).withName(value));
-            if (apply(next)) dialog.dismiss();
-        }));
-        dialog.show();
+    private void closeEditor(Group original) {
+        if (name.getText().toString().equals(original == null ? "" : original.name)
+                && content.getText().toString().equals(original == null ? "" : original.content)) editor.dismiss();
+        else new AlertDialog.Builder(this).setMessage(R.string.discard_confirm)
+                .setNegativeButton(R.string.keep_editing, null)
+                .setPositiveButton(R.string.discard, (d, w) -> editor.dismiss()).show();
     }
 
-    private boolean apply(List<HostsGroups.Group> next) {
+    private AtomicFile draftStorage() {
+        return new AtomicFile(new File(getCacheDir(), draftFile));
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putString("search", search.getText().toString());
+        state.putBoolean("active_only", active.isChecked());
+        if (editor != null && editor.isShowing()) {
+            // Hosts text may exceed Binder's transaction limit.
+            if (draftFile == null) draftFile = "hosts-draft-" + UUID.randomUUID() + ".json";
+            AtomicFile file = draftStorage();
+            FileOutputStream stream = null;
+            try {
+                JSONObject json = new JSONObject().put("id", editingId).put("name", name.getText().toString())
+                        .put("content", content.getText().toString());
+                stream = file.startWrite();
+                stream.write(json.toString().getBytes(StandardCharsets.UTF_8));
+                file.finishWrite(stream);
+                state.putString("editor_file", draftFile);
+            } catch (Exception e) {
+                if (stream != null) file.failWrite(stream);
+                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+        super.onSaveInstanceState(state);
+    }
+
+    private void revealGroups() {
+        all.setChecked(true);
+        search.setText("");
+    }
+
+    private boolean apply(List<Group> next) {
+        if (locked) return false;
         try {
-            HostsGroups.Snapshot previous = HostsGroups.merge(groups);
-            HostsGroups.Snapshot snapshot = store.save(next);
+            HostsGroups.Snapshot updated = store.save(next);
+            boolean changed = snapshot == null || !snapshot.sameMappings(updated);
             groups = next;
-            DnsChange.installHosts(snapshot);
-            if (!previous.sameMappings(snapshot)) VhostsService.restartIfRunning(this);
+            grouped = true;
+            sourceNotice = 0;
+            snapshot = updated;
+            DnsChange.installHosts(updated);
+            if (changed) VhostsService.restartIfRunning(this);
             render();
             return true;
         } catch (Exception e) {
@@ -361,18 +436,17 @@ public class HostsGroupsActivity extends AppCompatActivity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != IMPORT || resultCode != RESULT_OK || data == null) return;
+        if (requestCode != IMPORT || resultCode != RESULT_OK || data == null || locked || importing) return;
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null) {
             for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
         } else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
         importing = true;
-        importButton.setEnabled(false);
-        newButton.setEnabled(false);
         render();
+        List<Group> next = new ArrayList<>(groups);
         new Thread(() -> {
             try {
-                List<HostsGroups.Group> next = new ArrayList<>(groups);
                 long importedBytes = 0;
                 for (Uri uri : uris) {
                     String name = "hosts";
@@ -389,24 +463,22 @@ public class HostsGroupsActivity extends AppCompatActivity {
                     if (importedBytes > 2 * 1024 * 1024)
                         throw new IllegalArgumentException("本次导入合计不能超过 2 MB");
                     HostsGroups.Group group = new HostsGroups.Group(UUID.randomUUID().toString(), name, content, true);
-                    if (HostsGroups.merge(Collections.singletonList(group)).size() == 0)
-                        throw new IllegalArgumentException(name + "：没有有效的 hosts 记录");
+                    HostsGroups.requireValidContent(group);
                     // New imports start off so mutually exclusive environments can be imported together.
                     next.add(group.withEnabled(false));
                 }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     importing = false;
-                    importButton.setEnabled(true);
-                    newButton.setEnabled(true);
-                    if (apply(next)) Toast.makeText(this, "已导入，分组默认关闭，请按需开启", Toast.LENGTH_LONG).show();
+                    if (apply(next)) {
+                        revealGroups();
+                        Toast.makeText(this, R.string.import_done, Toast.LENGTH_LONG).show();
+                    }
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     importing = false;
-                    importButton.setEnabled(true);
-                    newButton.setEnabled(true);
                     render();
                     showError(e);
                 });
@@ -414,9 +486,9 @@ public class HostsGroupsActivity extends AppCompatActivity {
         }, "hosts-import").start();
     }
 
-    private void showError(Exception e) {
-        new AlertDialog.Builder(this).setTitle("未应用更改")
+    protected final void showError(Exception e) {
+        new AlertDialog.Builder(this).setTitle(R.string.not_applied)
                 .setMessage(e.getMessage() == null ? e.toString() : e.getMessage())
-                .setPositiveButton("确定", null).show();
+                .setPositiveButton(android.R.string.ok, null).show();
     }
 }
